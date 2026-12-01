@@ -3,5 +3,10 @@ main = "cf-worker.ts"
 compatibility_date = "2025-11-05"
 compatibility_flags = [ "nodejs_compat" ]
 
+[[d1_databases]]
+binding = "sixty_hot_cache"
+database_name = "sixty-hot-cache"
+database_id = "1ef5289b-9fb5-4e62-ab68-b345c1843fef"
+
 [observability.logs]
 enabled = true

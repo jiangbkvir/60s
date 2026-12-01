@@ -51,8 +51,15 @@ export async function fetchJson<T>(url: string, init: RequestInit = {}, timeoutM
   }
 }
 
-export async function resolveHotList<T extends HotItem>(key: string, sources: HotSource<T>[]): Promise<HotResult<T>> {
+export async function resolveHotList<T extends HotItem>(
+  key: string,
+  sources: HotSource<T>[],
+  ttlMs = 10 * 60 * 1000,
+): Promise<HotResult<T>> {
   const errors: string[] = []
+
+  const cachedRow = await readCache<T>(key)
+  if (cachedRow && ttlMs > 0 && Date.now() - cachedRow.fetchedAt < ttlMs) return cachedRow
 
   for (const source of sources) {
     try {
@@ -70,8 +77,7 @@ export async function resolveHotList<T extends HotItem>(key: string, sources: Ho
     }
   }
 
-  const cached = await readCache<T>(key)
-  if (cached) return cached
+  if (cachedRow) return cachedRow
 
   console.warn(`[hot] ${key} unavailable: ${errors.join(' | ')}`)
   return { items: [], source: '', cached: false, fetchedAt: 0 }

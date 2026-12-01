@@ -1,4 +1,7 @@
 import { Common } from '../common.ts'
+import { fetchJson, resolveHotList } from '../hot-source.ts'
+
+import type { HotItem, HotSource } from '../hot-source.ts'
 import type { RouterMiddleware } from '@oak/oak'
 
 const xhsApiUrl = 'https://edith.xiaohongshu.com/api/sns/v1/search/hot_list'
@@ -19,24 +22,16 @@ const xhsHeaders = {
 class ServiceRednote {
   handle(): RouterMiddleware<'/rednote'> {
     return async (ctx) => {
-      const response = await fetch(xhsApiUrl, {
-        method: 'GET',
-        headers: xhsHeaders,
-      })
+      const { items: hotList, source, cached } = await resolveHotList('rednote', this.#sources())
 
-      const apiData = (await response.json()) as RednoteRawResponse
+      if (!hotList.length) {
+        ctx.response.status = 503
+        ctx.response.body = Common.buildJson(null, 503, '小红书热点暂时不可用，请稍后重试')
+        return
+      }
 
-      const hotList: RednoteItem[] = apiData.data.items.map((item, idx) => {
-        return {
-          rank: idx + 1,
-          title: item.title,
-          score: item.score,
-          word_type: item.word_type,
-          work_type_icon: item.icon || '',
-          link: `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(item.title)}&type=51`,
-          // type: item.type,
-        }
-      })
+      ctx.response.headers.set('x-hot-source', source)
+      ctx.response.headers.set('x-hot-cached', cached ? '1' : '0')
 
       switch (ctx.state.encoding) {
         case 'text': {
@@ -50,7 +45,7 @@ class ServiceRednote {
         case 'markdown': {
           ctx.response.body = `# 小红书实时热点\n\n${hotList
             .slice(0, 20)
-            .map((e) => `${e.rank}. [${e.title}](${e}) \`${e.score}\``)
+            .map((e) => `${e.rank}. [${e.title}](${e.link}) \`${e.score}\``)
             .join('\n')}`
           break
         }
@@ -62,17 +57,90 @@ class ServiceRednote {
       }
     }
   }
+
+  #sources(): HotSource<RednoteItem>[] {
+    return [
+      { name: 'xiaohongshu-app', fetch: () => this.#fromOfficial() },
+      { name: 'uapis', fetch: () => this.#fromUapis() },
+      { name: 'solarhell', fetch: () => this.#fromSolarhell() },
+    ]
+  }
+
+  async #fromOfficial(): Promise<RednoteItem[]> {
+    const apiData = await fetchJson<RednoteRawResponse>(xhsApiUrl, { headers: xhsHeaders })
+    const items = apiData?.data?.items
+
+    if (!Array.isArray(items) || !items.length) throw new Error('empty hot list')
+
+    return items.map((item, idx) => ({
+      rank: idx + 1,
+      title: item.title,
+      score: item.score,
+      word_type: item.word_type,
+      work_type_icon: item.icon || '',
+      link: `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(item.title)}&type=51`,
+    }))
+  }
+
+  async #fromUapis(): Promise<RednoteItem[]> {
+    const api = 'https://uapis.cn/api/v1/misc/hotboard?type=xiaohongshu'
+    const payload = await fetchJson<UapisResponse>(api, { headers: { Accept: 'application/json' } })
+    if (!Array.isArray(payload.list)) throw new Error('invalid payload')
+
+    return payload.list.map((item, idx) => ({
+      rank: idx + 1,
+      title: item.title,
+      score: item.hot_value || '',
+      hot_value: item.hot_value,
+      word_type: '',
+      work_type_icon: item.cover || '',
+      link: item.url || this.#searchLink(item.title),
+    }))
+  }
+
+  async #fromSolarhell(): Promise<RednoteItem[]> {
+    const api = 'https://solarhell.github.io/hot-search-crawler/latest.json'
+    const payload = await fetchJson<SolarhellResponse>(api, { headers: { Accept: 'application/json' } })
+    const board = payload.boards?.find((item) => item.platform === 'xiaohongshu')
+
+    if (!board?.ok || !Array.isArray(board.items) || !board.items.length) throw new Error('empty hot list')
+
+    return board.items.map((item, idx) => {
+      const score = formatHot(item.hot)
+      return {
+        rank: item.rank || idx + 1,
+        title: item.title,
+        score,
+        hot_value: score,
+        word_type: item.tag || '',
+        work_type_icon: '',
+        link: item.url || this.#searchLink(item.title),
+      }
+    })
+  }
+
+  #searchLink(keyword: string) {
+    return `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(keyword)}&type=51`
+  }
+}
+
+function formatHot(value?: number | string) {
+  const num = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(num) || num <= 0) return ''
+  if (num >= 10000) return `${(num / 10000).toFixed(1).replace(/\.0$/, '')}万`
+  return String(num)
 }
 
 export const serviceRednote = new ServiceRednote()
 
-interface RednoteItem {
+interface RednoteItem extends HotItem {
   title: string
   word_type: string
   score: string
   rank: number
   link: string
-  // type: string
+  hot_value?: string
+  work_type_icon?: string
 }
 
 interface RednoteRawResponse {
@@ -89,14 +157,29 @@ interface RednoteRawResponse {
       icon?: string
       type: string
     }[]
-    is_new_hot_list_exp: boolean
-    host: string
-    background_color: object
-    scene: string
-    result: { success: boolean }
-    word_request_id: string
-    hot_list_id: string
-    title: string
   }
   code: number
+}
+
+interface UapisResponse {
+  list?: {
+    title: string
+    url?: string
+    cover?: string
+    hot_value?: string
+  }[]
+}
+
+interface SolarhellResponse {
+  boards?: {
+    platform: string
+    ok: boolean
+    items?: {
+      rank?: number
+      title: string
+      url?: string
+      hot?: number | string
+      tag?: string
+    }[]
+  }[]
 }

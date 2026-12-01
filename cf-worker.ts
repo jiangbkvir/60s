@@ -1,4 +1,5 @@
 import { app } from './src/app.ts'
+import { setRuntimeEnv } from './src/runtime.ts'
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -145,6 +146,8 @@ function fill(
 }
 
 async function handle(request: Request, env: unknown, ctx: ExecutionCtx): Promise<Response> {
+  setRuntimeEnv(env)
+
   const url = new URL(request.url)
   const rule = getCacheRule(request, url)
 

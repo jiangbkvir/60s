@@ -109,6 +109,8 @@ npm install && node --experimental-strip-types node.ts
 
 > 仓库已预置 Workers 配置，无需额外设置。后续更新只需同步主仓库即可。
 
+> 本项目已接入 Cloudflare Workers Builds：推送到 `main` 会自动构建并部署到 `60s` Worker，无需额外配置 GitHub Secrets。
+
 方式二，命令行操作，clone 本仓库然后执行：
 
 ```bash

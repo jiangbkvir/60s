@@ -50,11 +50,11 @@ class ServiceBili {
 
   #sources(): HotSource<HotItem>[] {
     return [
-      { name: 'bilibili-wbi', fetch: () => this.#fromWbi() },
-      { name: 'bilibili-app', fetch: () => this.#fromApp() },
-      { name: 'bilibili-hotword', fetch: () => this.#fromHotword() },
       { name: '60s-mizhou', fetch: () => this.#fromSixtyMirror('https://60s.mizhoubaobei.top/v2/bili') },
       { name: '60s-cczo', fetch: () => this.#fromSixtyMirror('https://api.cczo.cc/60s/v2/bili') },
+      { name: 'bilibili-hotword', fetch: () => this.#fromHotword() },
+      { name: 'bilibili-wbi', fetch: () => this.#fromWbi() },
+      { name: 'bilibili-app', fetch: () => this.#fromApp() },
       { name: 'uapis', fetch: () => this.#fromUapis() },
     ]
   }

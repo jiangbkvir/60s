@@ -60,9 +60,9 @@ class ServiceRednote {
 
   #sources(): HotSource<RednoteItem>[] {
     return [
-      { name: 'xiaohongshu-app', fetch: () => this.#fromOfficial() },
       { name: 'uapis', fetch: () => this.#fromUapis() },
       { name: 'solarhell', fetch: () => this.#fromSolarhell() },
+      { name: 'xiaohongshu-app', fetch: () => this.#fromOfficial() },
     ]
   }
 

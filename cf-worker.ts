@@ -1,9 +1,22 @@
 import { app } from './src/app.ts'
+import { fetchJson, resolveHotList } from './src/hot-source.ts'
 import { setRuntimeEnv } from './src/runtime.ts'
+
+import type { HotItem, HotSource } from './src/hot-source.ts'
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
+
+const HOT_FALLBACKS: Record<string, string> = {
+  '/v2/weibo': 'weibo',
+  '/v2/zhihu': 'zhihu',
+  '/v2/douyin': 'douyin',
+  '/v2/bili': 'bilibili',
+  '/v2/baidu/hot': 'baidu',
+  '/v2/rednote': 'xiaohongshu',
+  '/v2/toutiao': 'toutiao',
+}
 
 interface CacheRule {
   name: string
@@ -101,7 +114,13 @@ async function render(
   ctx: ExecutionCtx,
   rule: CacheRule,
 ): Promise<CachePayload> {
-  const response = await app.fetch(request, env as never, ctx as never)
+  let response = await app.fetch(request, env as never, ctx as never)
+
+  if (response.status >= 500) {
+    const fallback = await fallbackHot(request)
+    if (fallback) response = fallback
+  }
+
   const body = await response.arrayBuffer()
   const headers = new Headers(response.headers)
 
@@ -112,6 +131,54 @@ async function render(
   headers.set('x-60s-cache-ttl', String(rule.ttl / 1000))
 
   return { body, status: response.status, headers }
+}
+
+async function fallbackHot(request: Request): Promise<Response | null> {
+  const url = new URL(request.url)
+  const path = url.pathname.replace(/\/+$/, '')
+  const type = HOT_FALLBACKS[path]
+  const encoding = url.searchParams.get('encoding')
+
+  if (!type || (encoding && encoding !== 'json')) return null
+
+  const sources: HotSource<HotItem>[] = [
+    {
+      name: 'uapis',
+      fetch: async () => {
+        const payload = await fetchJson<UapisHotResponse>(
+          `https://uapis.cn/api/v1/misc/hotboard?type=${encodeURIComponent(type)}`,
+          { headers: { Accept: 'application/json' } },
+        )
+        if (!Array.isArray(payload.list)) throw new Error('invalid payload')
+
+        return payload.list.map((item) => ({
+          title: item.title,
+          link: item.url,
+          hot_value: item.hot_value,
+        }))
+      },
+    },
+  ]
+
+  const { items, source, cached } = await resolveHotList(`fallback:${type}`, sources)
+  if (!items.length) return null
+
+  return new Response(JSON.stringify({ code: 200, message: '获取成功', data: items }), {
+    status: 200,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'x-hot-source': source,
+      'x-hot-cached': cached ? '1' : '0',
+    },
+  })
+}
+
+interface UapisHotResponse {
+  list?: {
+    title: string
+    url: string
+    hot_value?: string
+  }[]
 }
 
 function fill(
